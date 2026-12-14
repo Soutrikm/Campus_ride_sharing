@@ -29,7 +29,7 @@ def lambda_handler(event, context):
     time = datetime.strptime(body["departureTime"], FMT)
     ride = {
         "rideID": str(uuid.uuid4()),
-        "userId": body["userId"],  # take this from Cognito later
+        "userId": event["requestContext"]["authorizer"]["jwt"]["claims"]["sub"],
         "matchKey": f'{body["destination"].upper()}#{time.date()}',
         "departureTime": time.strftime(FMT),
         "status": "OPEN",
