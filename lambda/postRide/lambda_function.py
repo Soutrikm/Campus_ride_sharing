@@ -16,12 +16,23 @@ def pickup_gap(a, b):
             Destination=[float(b["lng"]), float(b["lat"])],
             TravelMode="Pedestrian",
         )
-        s = res["Routes"][0].get("Summary", {})
-        return {"pickupDistanceM": s.get("Distance"), "pickupDurationS": s.get("Duration")}
+        route = res["Routes"][0]
+        dist = dur = 0
+        found = False
+        for leg in route.get("Legs", []):
+            details = leg.get("PedestrianLegDetails") or leg.get("VehicleLegDetails") or {}
+            o = details.get("Summary", {}).get("Overview", {})
+            if "Distance" in o and "Duration" in o:
+                dist += o["Distance"]
+                dur += o["Duration"]
+                found = True
+        if not found:
+            print("ROUTE SHAPE:", json.dumps(route, default=str)[:1500])
+            return {}
+        return {"pickupDistanceM": dist, "pickupDurationS": dur}
     except Exception as e:
         print("Location Service error:", e)   # never break posting a ride
         return {}
-
 
 def lambda_handler(event, context):
     # parse_float=Decimal because DynamoDB rejects Python floats
@@ -48,13 +59,13 @@ def lambda_handler(event, context):
 
     matches = [r for r in found
                if r["status"] == "OPEN" and r["userId"] != ride["userId"]]
-
+        
     # Add pickup distance/time to each match, then sort nearest first
     if ride.get("pickup"):
         for m in matches[:10]:                   # cap calls per request
             if m.get("pickup"):
                 m.update(pickup_gap(ride["pickup"], m["pickup"]))
-        matches.sort(key=lambda m: m.get("pickupDurationS", float("inf")))
+        matches.sort(key=lambda m: m["pickupDurationS"] if m.get("pickupDurationS") is not None else float("inf"))
 
     return {"statusCode": 200,
             "body": json.dumps({"ride": ride, "matches": matches},
